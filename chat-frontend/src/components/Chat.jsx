@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../services/api.js";
 import { useChatSocket } from "../hooks/useChatSocket.js";
+import Avatar from "./Avatar.jsx";
 import ConnectionBadge from "./ConnectionBadge.jsx";
 import ConversationSidebar from "./ConversationSidebar.jsx";
-import MessageList from "./MessageList.jsx";
 import MessageComposer from "./MessageComposer.jsx";
+import MessageList from "./MessageList.jsx";
 
 function mergeMessages(previous, incoming) {
   const byId = new Map(previous.map(message => [message.id, message]));
@@ -19,13 +20,18 @@ export default function Chat({ session, onUnauthorized }) {
   const [users, setUsers] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [selected, setSelected] = useState("");
-  const [member, setMember] = useState("");
   const [byConversation, setByConversation] = useState({});
+  const [loadedIds, setLoadedIds] = useState(() => new Set());
+  const [unread, setUnread] = useState(() => new Set());
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
-  const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+
+  // Refs para que el manejador de socket sea estable y no reconecte en cada render.
+  const selectedRef = useRef("");
+  const knownRef = useRef(new Set());
+  const refreshRef = useRef(() => {});
 
   function report(err) {
     if (err.name === "AbortError") return;
@@ -43,10 +49,17 @@ export default function Chat({ session, onUnauthorized }) {
       // El backend envuelve las listas: { users } y { conversations }.
       setUsers(people.users);
       setConversations(chats.conversations);
+      return chats.conversations;
     } catch (err) {
       if (!signal?.aborted) report(err);
     }
   }
+
+  useEffect(() => {
+    selectedRef.current = selected;
+    knownRef.current = new Set(conversations.map(chat => chat.id));
+    refreshRef.current = () => refreshLists();
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -64,7 +77,12 @@ export default function Chat({ session, onUnauthorized }) {
 
   const receiveMessage = useCallback(message => {
     addMessages(message.conversationId, [message]);
-  }, [addMessages]);
+    // Conversación nueva iniciada por otra persona: refrescar la lista.
+    if (!knownRef.current.has(message.conversationId)) refreshRef.current();
+    if (message.conversationId !== selectedRef.current && message.senderId !== user.id) {
+      setUnread(previous => new Set(previous).add(message.conversationId));
+    }
+  }, [addMessages, user.id]);
 
   const { connected, connectionError, connectionCount, send } =
     useChatSocket(token, receiveMessage);
@@ -75,44 +93,56 @@ export default function Chat({ session, onUnauthorized }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectionError]);
 
+  // Historial por REST: al abrir un chat y tras cada reconexión.
   useEffect(() => {
     if (!selected) return;
     const controller = new AbortController();
-    setLoading(true);
-    api(`/conversations/${selected}/messages?limit=30`, {
-      token, signal: controller.signal,
-    })
+    api(`/conversations/${selected}/messages?limit=30`, { token, signal: controller.signal })
       .then(data => {
-        if (!controller.signal.aborted) addMessages(selected, data.messages);
+        if (controller.signal.aborted) return;
+        addMessages(selected, data.messages);
+        setLoadedIds(previous => new Set(previous).add(selected));
       })
       .catch(err => {
         if (!controller.signal.aborted) report(err);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, selected, addMessages, connectionCount]);
 
-  async function create(event) {
-    event.preventDefault();
-    if (!member || creating || sending) return;
+  const chatName = useCallback(chat => {
+    if (chat.members.length > 2) return chat.title || "Grupo";
+    return chat.members.find(member => member.id !== user.id)?.name || chat.title || "Conversación";
+  }, [user.id]);
+
+  function selectConversation(id) {
+    setSelected(id);
+    setDraft("");
+    setError("");
+    setUnread(previous => {
+      if (!previous.has(id)) return previous;
+      const next = new Set(previous);
+      next.delete(id);
+      return next;
+    });
+  }
+
+  // Abre el chat 1 a 1 con una persona; si no existe todavía, lo crea.
+  async function openWithUser(person) {
+    if (creating || sending) return;
+    const existing = conversations.find(chat =>
+      chat.members.length === 2 && chat.members.some(member => member.id === person.id));
+    if (existing) return selectConversation(existing.id);
+
     setCreating(true);
     setError("");
     try {
-      const person = users.find(item => item.id === member);
       const { conversation } = await api("/conversations", {
         method: "POST", token,
-        body: {
-          title: `${user.name} y ${person?.name || "participante"}`.slice(0, 100),
-          memberIds: [member],
-        },
+        body: { title: `${user.name} y ${person.name}`.slice(0, 100), memberIds: [person.id] },
       });
       await refreshLists();
-      setSelected(conversation.id);
-      setDraft("");
-      setMember("");
+      selectConversation(conversation.id);
     } catch (err) {
       report(err);
     } finally {
@@ -138,35 +168,54 @@ export default function Chat({ session, onUnauthorized }) {
     }
   }
 
-  function selectConversation(id) {
-    setSelected(id);
-    setDraft("");
-    setError("");
-  }
+  const current = conversations.find(chat => chat.id === selected);
 
   return (
-    <div className="mx-auto max-w-6xl">
-      <ConnectionBadge connected={connected} />
-      {connectionError && <p className="mb-3 text-sm text-red-700" role="alert">
-        Socket.IO: {connectionError}
-      </p>}
-      {error && <p className="mb-3 text-sm text-red-700" role="alert">{error}</p>}
-      <div className="grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="flex h-full flex-col gap-2">
+      {(error || (connectionError && !connectionError.startsWith("Token"))) && (
+        <p className="fade-in mx-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger sm:mx-0" role="alert">
+          {error || `Socket.IO: ${connectionError}`}
+        </p>
+      )}
+
+      <div className="grid min-h-0 flex-1 overflow-hidden bg-surface shadow-card sm:rounded-2xl md:grid-cols-[21rem_minmax(0,1fr)]">
         <ConversationSidebar
-          users={users} conversations={conversations} selected={selected}
-          member={member} onMemberChange={setMember} creating={creating}
-          blocked={sending}
-          onRefresh={() => refreshLists()} onCreate={create}
-          onSelect={selectConversation}
+          className={`${selected ? "hidden md:flex" : "flex"} border-line md:border-r`}
+          conversations={conversations} users={users} selected={selected} unread={unread}
+          nameOf={chatName} busy={creating || sending}
+          onSelect={selectConversation} onOpenUser={openWithUser}
+          onRefresh={() => refreshLists()}
         />
-        <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4">
-          <h2 className="text-lg font-semibold">
-            {conversations.find(chat => chat.id === selected)?.title || "Chat"}
-          </h2>
-          {!selected ? <p className="mt-3 text-slate-600">Selecciona una conversación.</p> : (
+
+        <section className={`${selected ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-col`}>
+          {!current ? (
+            <div className="grid flex-1 place-items-center p-6 text-center">
+              <div>
+                <p className="font-semibold">Selecciona una conversación</p>
+                <p className="mt-1 text-sm text-muted">O elige a una persona para empezar a chatear.</p>
+                <div className="mt-4 flex justify-center"><ConnectionBadge connected={connected} /></div>
+              </div>
+            </div>
+          ) : (
             <>
-              <MessageList messages={byConversation[selected] || []} userId={user.id} loading={loading} />
-              <MessageComposer value={draft} onChange={setDraft}
+              <header className="flex items-center gap-3 border-b border-line px-3 py-3">
+                <button type="button" className="btn-ghost -mr-1 md:hidden" aria-label="Volver a las conversaciones"
+                  onClick={() => setSelected("")}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="m15 18-6-6 6-6" />
+                  </svg>
+                </button>
+                <Avatar name={chatName(current)} size={36} />
+                <h2 className="min-w-0 flex-1 truncate font-semibold">{chatName(current)}</h2>
+                <ConnectionBadge connected={connected} />
+              </header>
+
+              {/* key: al cambiar de conversación se reinicia el estado de scroll/animación */}
+              <MessageList key={selected} messages={byConversation[selected] || []}
+                userId={user.id} ready={loadedIds.has(selected)} showNames={current.members.length > 2} />
+
+              <MessageComposer key={selected} value={draft} onChange={setDraft}
                 onSend={sendMessage} enabled={connected && !creating} sending={sending} />
             </>
           )}

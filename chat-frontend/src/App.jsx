@@ -1,5 +1,6 @@
 import { useState } from "react";
 import AuthForm from "./components/AuthForm.jsx";
+import Avatar from "./components/Avatar.jsx";
 import Chat from "./components/Chat.jsx";
 
 const KEY = "laboratorio-chat";
@@ -26,17 +27,21 @@ export default function App() {
     setSession(null);
   }
 
+  if (!session) return <AuthForm onSession={signIn} />;
+
   return (
-    <main className="min-h-screen bg-slate-100 p-4 text-slate-900 sm:p-8">
-      {session ? (
-        <>
-          <header className="mx-auto mb-4 flex max-w-6xl items-center justify-between gap-4">
-            <strong>{session.user.name}</strong>
-            <button className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" onClick={signOut}>Cerrar sesión</button>
-          </header>
-          <Chat session={session} onUnauthorized={signOut} />
-        </>
-      ) : <AuthForm onSession={signIn} />}
-    </main>
+    <div className="mx-auto flex h-dvh max-w-6xl flex-col sm:p-4">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 px-4 sm:px-1">
+        <strong className="text-lg tracking-tight">Chat</strong>
+        <div className="flex items-center gap-2">
+          <Avatar name={session.user.name} size={28} />
+          <span className="max-w-32 truncate text-sm font-medium">{session.user.name}</span>
+          <button className="btn-ghost" onClick={signOut}>Salir</button>
+        </div>
+      </header>
+      <main className="min-h-0 flex-1">
+        <Chat session={session} onUnauthorized={signOut} />
+      </main>
+    </div>
   );
 }
