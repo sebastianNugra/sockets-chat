@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../services/api.js";
+import PasswordField from "./PasswordField.jsx";
 
 export default function AuthForm({ onSession }) {
   const [register, setRegister] = useState(false);
@@ -49,12 +50,8 @@ export default function AuthForm({ onSession }) {
           <label className="grid gap-1.5 text-sm font-medium">Correo
             <input className="field" name="email" type="email" autoComplete="email" required />
           </label>
-          <label className="grid gap-1.5 text-sm font-medium">Contraseña
-            <input className="field" name="password" type="password" required
-              autoComplete={register ? "new-password" : "current-password"}
-              minLength={register ? 8 : 1} />
-            {register && <span className="text-xs font-normal text-muted">Mínimo 8 caracteres.</span>}
-          </label>
+          <PasswordField autoComplete={register ? "new-password" : "current-password"}
+            minLength={register ? 8 : 1} hint={register ? "Mínimo 8 caracteres." : ""} />
           <button className="btn-primary mt-1" disabled={busy}>
             {busy ? "Enviando…" : register ? "Crear cuenta" : "Entrar"}
           </button>
