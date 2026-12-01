@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../services/api.js";
 import { useChatSocket } from "../hooks/useChatSocket.js";
+import { useContacts } from "../hooks/useContacts.js";
 import Avatar from "./Avatar.jsx";
 import ConnectionBadge from "./ConnectionBadge.jsx";
 import ConversationSidebar from "./ConversationSidebar.jsx";
@@ -15,18 +16,24 @@ function mergeMessages(previous, incoming) {
     || a.id.localeCompare(b.id));
 }
 
+const EMPTY = [];
+
 export default function Chat({ session, onUnauthorized }) {
   const { user, token } = session;
-  const [users, setUsers] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [selected, setSelected] = useState("");
+  // Persona elegida que todavía no tiene conversación: se crea al enviar el primer mensaje.
+  const [pending, setPending] = useState(null);
   const [byConversation, setByConversation] = useState({});
   const [loadedIds, setLoadedIds] = useState(() => new Set());
   const [unread, setUnread] = useState(() => new Set());
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [busy, setBusy] = useState(false); // creando conversación o enviando
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const { contacts, addContact } = useContacts(user.id);
 
   // Refs para que el manejador de socket sea estable y no reconecte en cada render.
   const selectedRef = useRef("");
@@ -41,15 +48,9 @@ export default function Chat({ session, onUnauthorized }) {
 
   async function refreshLists(signal) {
     try {
-      const [people, chats] = await Promise.all([
-        api("/users", { token, signal }),
-        api("/conversations", { token, signal }),
-      ]);
+      const chats = await api("/conversations", { token, signal });
       if (signal?.aborted) return;
-      // El backend envuelve las listas: { users } y { conversations }.
-      setUsers(people.users);
-      setConversations(chats.conversations);
-      return chats.conversations;
+      setConversations(chats.conversations); // el backend envuelve la lista
     } catch (err) {
       if (!signal?.aborted) report(err);
     }
@@ -68,21 +69,46 @@ export default function Chat({ session, onUnauthorized }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
+  // Búsqueda de personas (con espera de 250 ms entre pulsaciones).
+  useEffect(() => {
+    const text = query.trim();
+    if (text.length < 2) { setResults([]); setSearching(false); return; }
+    setSearching(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      api(`/users?q=${encodeURIComponent(text)}`, { token, signal: controller.signal })
+        .then(data => { setResults(data.users); setSearching(false); })
+        .catch(err => { if (err.name !== "AbortError") { setSearching(false); report(err); } });
+    }, 250);
+    return () => { clearTimeout(timer); controller.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, token]);
+
   const addMessages = useCallback((id, messages) => {
     setByConversation(previous => ({
       ...previous,
-      [id]: mergeMessages(previous[id] || [], messages),
+      [id]: mergeMessages(previous[id] || EMPTY, messages),
     }));
+  }, []);
+
+  // Actualiza la vista previa y sube la conversación al principio de la lista.
+  const bumpConversation = useCallback(message => {
+    setConversations(previous => {
+      const found = previous.find(chat => chat.id === message.conversationId);
+      if (!found) return previous;
+      const last = { id: message.id, content: message.content, senderId: message.senderId, createdAt: message.createdAt };
+      return [{ ...found, lastMessage: last }, ...previous.filter(chat => chat !== found)];
+    });
   }, []);
 
   const receiveMessage = useCallback(message => {
     addMessages(message.conversationId, [message]);
-    // Conversación nueva iniciada por otra persona: refrescar la lista.
-    if (!knownRef.current.has(message.conversationId)) refreshRef.current();
+    if (knownRef.current.has(message.conversationId)) bumpConversation(message);
+    else refreshRef.current(); // conversación nueva iniciada por otra persona
     if (message.conversationId !== selectedRef.current && message.senderId !== user.id) {
       setUnread(previous => new Set(previous).add(message.conversationId));
     }
-  }, [addMessages, user.id]);
+  }, [addMessages, bumpConversation, user.id]);
 
   const { connected, connectionError, connectionCount, send } =
     useChatSocket(token, receiveMessage);
@@ -115,8 +141,31 @@ export default function Chat({ session, onUnauthorized }) {
     return chat.members.find(member => member.id !== user.id)?.name || chat.title || "Conversación";
   }, [user.id]);
 
+  const previewOf = useCallback(chat => {
+    const last = chat.lastMessage;
+    if (!last) return "";
+    return `${last.senderId === user.id ? "Tú: " : ""}${last.content}`;
+  }, [user.id]);
+
+  const current = conversations.find(chat => chat.id === selected);
+
+  // Solo conversaciones con mensajes (más la abierta, aunque aún esté vacía).
+  const visibleConversations = useMemo(
+    () => conversations.filter(chat => chat.lastMessage || chat.id === selected),
+    [conversations, selected]);
+
+  // Personas: con quienes he conversado + contactos agregados desde la búsqueda.
+  const people = useMemo(() => {
+    const byId = new Map(contacts.map(person => [person.id, person]));
+    for (const chat of conversations) {
+      for (const member of chat.members) if (member.id !== user.id) byId.set(member.id, member);
+    }
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, "es"));
+  }, [contacts, conversations, user.id]);
+
   function selectConversation(id) {
     setSelected(id);
+    setPending(null);
     setDraft("");
     setError("");
     setUnread(previous => {
@@ -127,48 +176,59 @@ export default function Chat({ session, onUnauthorized }) {
     });
   }
 
-  // Abre el chat 1 a 1 con una persona; si no existe todavía, lo crea.
-  async function openWithUser(person) {
-    if (creating || sending) return;
+  function closeChat() {
+    setSelected("");
+    setPending(null);
+  }
+
+  // Abre el chat 1 a 1 con una persona; si aún no existe, queda listo para el primer mensaje.
+  function openWithUser(person, fromSearch) {
+    if (busy) return;
+    if (fromSearch) { addContact(person); setQuery(""); }
     const existing = conversations.find(chat =>
       chat.members.length === 2 && chat.members.some(member => member.id === person.id));
     if (existing) return selectConversation(existing.id);
-
-    setCreating(true);
+    setSelected("");
+    setPending(person);
+    setDraft("");
     setError("");
-    try {
-      const { conversation } = await api("/conversations", {
-        method: "POST", token,
-        body: { title: `${user.name} y ${person.name}`.slice(0, 100), memberIds: [person.id] },
-      });
-      await refreshLists();
-      selectConversation(conversation.id);
-    } catch (err) {
-      report(err);
-    } finally {
-      setCreating(false);
-    }
   }
 
   async function sendMessage(event) {
     event.preventDefault();
     const content = draft.trim();
-    if (!selected || !content || !connected || sending || creating) return;
+    if ((!selected && !pending) || !content || !connected || busy) return;
 
-    setSending(true);
+    setBusy(true);
     setError("");
     try {
-      const saved = await send(selected, content);
+      let id = selected;
+      if (!id) {
+        // Primera vez: crear la conversación y pasar a ella antes de enviar.
+        const { conversation } = await api("/conversations", {
+          method: "POST", token,
+          body: { title: `${user.name} y ${pending.name}`.slice(0, 100), memberIds: [pending.id] },
+        });
+        id = conversation.id;
+        setConversations(previous => [conversation, ...previous.filter(chat => chat.id !== id)]);
+        setLoadedIds(previous => new Set(previous).add(id));
+        setSelected(id);
+        setPending(null);
+      }
+      const saved = await send(id, content);
       addMessages(saved.conversationId, [saved]);
+      bumpConversation(saved);
       setDraft("");
     } catch (err) {
-      setError(err.message);
+      if (err.status) report(err); else setError(err.message);
     } finally {
-      setSending(false);
+      setBusy(false);
     }
   }
 
-  const current = conversations.find(chat => chat.id === selected);
+  const open = Boolean(selected || pending);
+  const title = pending ? pending.name : current ? chatName(current) : "";
+  const chatKey = pending ? `p:${pending.id}` : selected;
 
   return (
     <div className="flex h-full flex-col gap-2">
@@ -180,19 +240,20 @@ export default function Chat({ session, onUnauthorized }) {
 
       <div className="grid min-h-0 flex-1 overflow-hidden bg-surface shadow-card sm:rounded-2xl md:grid-cols-[21rem_minmax(0,1fr)]">
         <ConversationSidebar
-          className={`${selected ? "hidden md:flex" : "flex"} border-line md:border-r`}
-          conversations={conversations} users={users} selected={selected} unread={unread}
-          nameOf={chatName} busy={creating || sending}
+          className={`${open ? "hidden md:flex" : "flex"} border-line md:border-r`}
+          me={user} conversations={visibleConversations} people={people}
+          selected={selected} pendingId={pending?.id} unread={unread}
+          nameOf={chatName} previewOf={previewOf} busy={busy}
+          query={query} onQuery={setQuery} results={results} searching={searching}
           onSelect={selectConversation} onOpenUser={openWithUser}
-          onRefresh={() => refreshLists()}
         />
 
-        <section className={`${selected ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-col`}>
-          {!current ? (
+        <section className={`${open ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-col`}>
+          {!open ? (
             <div className="grid flex-1 place-items-center p-6 text-center">
               <div>
                 <p className="font-semibold">Selecciona una conversación</p>
-                <p className="mt-1 text-sm text-muted">O elige a una persona para empezar a chatear.</p>
+                <p className="mt-1 text-sm text-muted">O busca a una persona para empezar a chatear.</p>
                 <div className="mt-4 flex justify-center"><ConnectionBadge connected={connected} /></div>
               </div>
             </div>
@@ -200,23 +261,26 @@ export default function Chat({ session, onUnauthorized }) {
             <>
               <header className="flex items-center gap-3 border-b border-line px-3 py-3">
                 <button type="button" className="btn-ghost -mr-1 md:hidden" aria-label="Volver a las conversaciones"
-                  onClick={() => setSelected("")}>
+                  onClick={closeChat}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                     strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="m15 18-6-6 6-6" />
                   </svg>
                 </button>
-                <Avatar name={chatName(current)} size={36} />
-                <h2 className="min-w-0 flex-1 truncate font-semibold">{chatName(current)}</h2>
+                <Avatar name={title} size={36} />
+                <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
                 <ConnectionBadge connected={connected} />
               </header>
 
-              {/* key: al cambiar de conversación se reinicia el estado de scroll/animación */}
-              <MessageList key={selected} messages={byConversation[selected] || []}
-                userId={user.id} ready={loadedIds.has(selected)} showNames={current.members.length > 2} />
-
-              <MessageComposer key={selected} value={draft} onChange={setDraft}
-                onSend={sendMessage} enabled={connected && !creating} sending={sending} />
+              {/* Un solo contenedor con key: al cambiar de chat se descarta TODO el anterior
+                  (lista, scroll y campo). Dos hermanos con la misma key duplicaban chats. */}
+              <Fragment key={chatKey}>
+                <MessageList messages={pending ? EMPTY : byConversation[selected] || EMPTY}
+                  userId={user.id} ready={pending ? true : loadedIds.has(selected)}
+                  showNames={Boolean(current) && current.members.length > 2} />
+                <MessageComposer value={draft} onChange={setDraft}
+                  onSend={sendMessage} enabled={connected} sending={busy} />
+              </Fragment>
             </>
           )}
         </section>

@@ -9,29 +9,42 @@ function Row({ name, subtitle, active, unread, onClick, disabled }) {
         <span className="block truncate text-sm font-semibold">{name}</span>
         {subtitle && <span className="block truncate text-xs text-muted">{subtitle}</span>}
       </span>
-      {unread && <span className="size-2.5 shrink-0 rounded-full bg-accent" aria-label="Mensajes nuevos" />}
+      {unread && <span className="size-2.5 shrink-0 rounded-full bg-accent" role="img" aria-label="Mensajes nuevos" />}
     </button>
   );
 }
 
+const Title = ({ id, children }) => (
+  <h2 id={id} className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted">{children}</h2>
+);
+
 export default function ConversationSidebar({
-  conversations, users, selected, unread, nameOf, onSelect, onOpenUser,
-  onRefresh, busy, className = "",
+  me, conversations, people, selected, pendingId, unread, nameOf, previewOf,
+  query, onQuery, results, searching, onSelect, onOpenUser, busy, className = "",
 }) {
+  const searchActive = query.trim().length >= 2;
+
   return (
     <aside className={`min-h-0 flex-col gap-4 overflow-y-auto p-3 ${className}`}>
-      <section aria-labelledby="chats-title">
-        <div className="mb-1 flex items-center justify-between px-1">
-          <h2 id="chats-title" className="text-xs font-semibold uppercase tracking-wide text-muted">Conversaciones</h2>
-          <button type="button" className="btn-ghost -my-1 !px-2 !py-1 text-xs" onClick={onRefresh}>Actualizar</button>
+      {/* Mi cuenta */}
+      <div className="flex items-center gap-3 rounded-xl bg-soft p-2.5">
+        <Avatar name={me.name} size={40} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold">{me.name}</p>
+          <p className="truncate text-xs text-muted">{me.email}</p>
         </div>
+        <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">Tú</span>
+      </div>
+
+      <section aria-labelledby="chats-title">
+        <Title id="chats-title">Conversaciones</Title>
         {conversations.length === 0
-          ? <p className="px-1 py-2 text-sm text-muted">Aún no tienes conversaciones. Empieza una desde «Personas».</p>
+          ? <p className="px-1 py-2 text-sm text-muted">Todavía no has conversado con nadie. Busca a una persona para empezar.</p>
           : (
             <ul className="grid gap-0.5">
               {conversations.map(chat => (
                 <li key={chat.id}>
-                  <Row name={nameOf(chat)} subtitle={chat.members.length > 2 ? `${chat.members.length} participantes` : ""}
+                  <Row name={nameOf(chat)} subtitle={previewOf(chat)}
                     active={selected === chat.id} unread={unread.has(chat.id)}
                     disabled={busy} onClick={() => onSelect(chat.id)} />
                 </li>
@@ -41,19 +54,40 @@ export default function ConversationSidebar({
       </section>
 
       <section aria-labelledby="people-title">
-        <h2 id="people-title" className="mb-1 px-1 text-xs font-semibold uppercase tracking-wide text-muted">Personas</h2>
-        {users.length === 0
-          ? <p className="px-1 py-2 text-sm text-muted">No hay más usuarios registrados.</p>
-          : (
+        <Title id="people-title">Personas</Title>
+        <input type="search" className="field !rounded-xl !py-2 text-sm" value={query}
+          onChange={e => onQuery(e.target.value)} placeholder="Buscar por nombre o correo"
+          aria-label="Buscar personas" autoComplete="off" spellCheck={false} />
+
+        {searchActive ? (
+          <div className="mt-2">
+            {searching && results.length === 0 && <p className="px-1 py-2 text-sm text-muted" role="status">Buscando…</p>}
+            {!searching && results.length === 0 && <p className="px-1 py-2 text-sm text-muted">Sin resultados para «{query.trim()}».</p>}
             <ul className="grid gap-0.5">
-              {users.map(person => (
+              {results.map(person => (
                 <li key={person.id}>
-                  <Row name={person.name} subtitle={person.email} disabled={busy}
-                    onClick={() => onOpenUser(person)} />
+                  <Row name={person.name} subtitle={person.email} active={pendingId === person.id}
+                    disabled={busy} onClick={() => onOpenUser(person, true)} />
                 </li>
               ))}
             </ul>
-          )}
+          </div>
+        ) : (
+          <div className="mt-2">
+            {people.length === 0
+              ? <p className="px-1 py-2 text-sm text-muted">Aquí aparecerán las personas con las que converses o que agregues desde la búsqueda.</p>
+              : (
+                <ul className="grid gap-0.5">
+                  {people.map(person => (
+                    <li key={person.id}>
+                      <Row name={person.name} subtitle={person.email} active={pendingId === person.id}
+                        disabled={busy} onClick={() => onOpenUser(person, false)} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+          </div>
+        )}
       </section>
     </aside>
   );
