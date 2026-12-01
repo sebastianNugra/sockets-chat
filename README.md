@@ -1,10 +1,8 @@
 # Chat en tiempo real con arquitectura MVC
 
-**Guía de laboratorio para el estudiante**
+Nombre: Sebastian Nugra  Curso: 5to A Software
 
-Nombre: __________________________________  Curso: ______________
-
-Fecha: ___________________  Integrante adicional: ___________________
+Fecha: 13/11/2025  Integrante adicional: 
 
 ## Propósito de la práctica
 
