@@ -5,11 +5,21 @@ import { uuidSchema } from "../validators/schemas.js";
 
 const conversationInclude = {
   members: { include: { user: { select: publicUserSelect } } },
+  // Último mensaje: sirve para ordenar por actividad y mostrar una vista previa.
+  messages: {
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 1,
+    select: { id: true, content: true, senderId: true, createdAt: true },
+  },
 };
 
 function format(conversation) {
-  const { members, ...rest } = conversation;
-  return { ...rest, members: members.map((m) => m.user) };
+  const { members, messages, ...rest } = conversation;
+  return {
+    ...rest,
+    members: members.map((m) => m.user),
+    lastMessage: messages?.[0] ?? null,
+  };
 }
 
 export async function createConversation(userId, { title, memberIds }) {
@@ -34,9 +44,10 @@ export async function listConversations(userId) {
   const conversations = await prisma.conversation.findMany({
     where: { members: { some: { userId } } },
     include: conversationInclude,
-    orderBy: { createdAt: "desc" },
   });
-  return conversations.map(format);
+  // Más reciente primero, según el último mensaje (o la creación si aún no tiene).
+  const activity = (c) => (c.lastMessage?.createdAt ?? c.createdAt).getTime();
+  return conversations.map(format).sort((a, b) => activity(b) - activity(a));
 }
 
 export async function requireMembership(userId, conversationId) {

@@ -1,9 +1,18 @@
 import { prisma } from "../config/prisma.js";
 import { publicUserSelect } from "../utils/public-user.js";
 
-export function listUsers(currentUserId, limit = 50) {
+// Sin `search` devuelve los usuarios disponibles (excluye al autenticado).
+// Con `search` filtra por nombre o correo (sin distinguir mayúsculas).
+export function listUsers(currentUserId, { search, limit = 50 } = {}) {
+  const where = { id: { not: currentUserId } };
+  if (search) {
+    where.OR = [
+      { name: { contains: search, mode: "insensitive" } },
+      { email: { contains: search, mode: "insensitive" } },
+    ];
+  }
   return prisma.user.findMany({
-    where: { id: { not: currentUserId } },
+    where,
     select: publicUserSelect,
     orderBy: { name: "asc" },
     take: limit,
