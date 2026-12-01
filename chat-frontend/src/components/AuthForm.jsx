@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { api } from "../services/api.js";
 import LoginIntro from "./LoginIntro.jsx";
 import PasswordField from "./PasswordField.jsx";
+import ThemeToggle from "./ThemeToggle.jsx";
 
 const reducedMotion = () => typeof matchMedia === "function"
   && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -40,6 +41,7 @@ export default function AuthForm({ onSession }) {
 
   return (
     <div className="grid min-h-full place-items-center p-4">
+      <ThemeToggle className="fixed right-3 top-3 z-10" />
       <section className="rise-in relative w-full max-w-sm rounded-3xl bg-surface p-7 shadow-card">
         {!register && !reducedMotion() && <LoginIntro playing={playing} onDone={introDone} />}
 

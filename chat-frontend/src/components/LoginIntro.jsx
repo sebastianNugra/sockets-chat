@@ -1,14 +1,13 @@
-import { useEffect, useState } from "react";
-
-// El video se elige según el tema del sistema (los clips son opacos).
-const isDark = () => typeof matchMedia === "function"
-  && matchMedia("(prefers-color-scheme: dark)").matches;
+import { useEffect } from "react";
+import { useTheme } from "../hooks/useTheme.js";
 
 // Video que "dibuja" el formulario sobre el recuadro. Cubre exactamente la tarjeta
 // (los clips están preparados a la misma proporción: 384×472) y avisa con onDone
 // cuando termina, para que el formulario real aparezca.
 export default function LoginIntro({ playing, onDone }) {
-  const [src] = useState(() => `/videos/login-${isDark() ? "dark" : "light"}.mp4`);
+  // El video se elige según el tema activo (los clips son opacos).
+  const { theme } = useTheme();
+  const src = `/videos/login-${theme}.mp4`;
 
   // Red de seguridad: si el video nunca arranca, o se queda colgado, no bloquear el acceso.
   useEffect(() => {

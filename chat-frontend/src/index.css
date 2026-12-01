@@ -14,23 +14,23 @@
   --ok: #16a34a;
   --warn: #d97706;
   --danger: #dc2626;
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0d0d10;
-    --surface: #17171b;
-    --fg: #ececf0;
-    --muted: #9b9ba8;
-    --line: rgb(255 255 255 / 0.1);
-    --soft: #212126;
-    --accent: #6366f1;
-    --accent-soft: #232341;
-    --ok: #4ade80;
-    --warn: #fbbf24;
-    --danger: #f87171;
-  }
+/* El tema lo fija el atributo data-theme (script de index.html + botón de tema). */
+:root[data-theme="dark"] {
+  --bg: #0d0d10;
+  --surface: #17171b;
+  --fg: #ececf0;
+  --muted: #9b9ba8;
+  --line: rgb(255 255 255 / 0.1);
+  --soft: #212126;
+  --accent: #6366f1;
+  --accent-soft: #232341;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  color-scheme: dark;
 }
 
 @theme inline {
