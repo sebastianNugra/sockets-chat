@@ -1,8 +1,6 @@
 import { useState } from "react";
 import AuthForm from "./components/AuthForm.jsx";
-import Avatar from "./components/Avatar.jsx";
 import Chat from "./components/Chat.jsx";
-import ThemeToggle from "./components/ThemeToggle.jsx";
 
 const KEY = "laboratorio-chat";
 
@@ -30,20 +28,6 @@ export default function App() {
 
   if (!session) return <AuthForm onSession={signIn} />;
 
-  return (
-    <div className="mx-auto flex h-dvh max-w-6xl flex-col sm:p-4">
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 px-4 sm:px-1">
-        <strong className="text-lg tracking-tight">Chat</strong>
-        <div className="flex items-center gap-2">
-          <ThemeToggle />
-          <Avatar name={session.user.name} size={28} />
-          <span className="max-w-32 truncate text-sm font-medium">{session.user.name}</span>
-          <button className="btn-ghost" onClick={signOut}>Salir</button>
-        </div>
-      </header>
-      <main className="min-h-0 flex-1">
-        <Chat session={session} onUnauthorized={signOut} />
-      </main>
-    </div>
-  );
+  // Pantalla completa: la barra lateral, el perfil y el cierre de sesión viven dentro de Chat.
+  return <Chat session={session} onUnauthorized={signOut} onSignOut={signOut} />;
 }

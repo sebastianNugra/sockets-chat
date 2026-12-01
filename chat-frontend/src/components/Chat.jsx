@@ -7,6 +7,8 @@ import ConnectionBadge from "./ConnectionBadge.jsx";
 import ConversationSidebar from "./ConversationSidebar.jsx";
 import MessageComposer from "./MessageComposer.jsx";
 import MessageList from "./MessageList.jsx";
+import CallsPanel from "./CallsPanel.jsx";
+import NavRail from "./NavRail.jsx";
 
 function mergeMessages(previous, incoming) {
   const byId = new Map(previous.map(message => [message.id, message]));
@@ -18,9 +20,10 @@ function mergeMessages(previous, incoming) {
 
 const EMPTY = [];
 
-export default function Chat({ session, onUnauthorized }) {
+export default function Chat({ session, onUnauthorized, onSignOut }) {
   const { user, token } = session;
   const [conversations, setConversations] = useState([]);
+  const [tab, setTab] = useState("chats");
   const [selected, setSelected] = useState("");
   // Persona elegida que todavía no tiene conversación: se crea al enviar el primer mensaje.
   const [pending, setPending] = useState(null);
@@ -230,60 +233,70 @@ export default function Chat({ session, onUnauthorized }) {
   const title = pending ? pending.name : current ? chatName(current) : "";
   const chatKey = pending ? `p:${pending.id}` : selected;
 
+  const failure = error || (connectionError && !connectionError.startsWith("Token") ? `Socket.IO: ${connectionError}` : "");
+
   return (
-    <div className="flex h-full flex-col gap-2">
-      {(error || (connectionError && !connectionError.startsWith("Token"))) && (
-        <p className="fade-in mx-4 rounded-lg bg-danger/10 px-3 py-2 text-sm text-danger sm:mx-0" role="alert">
-          {error || `Socket.IO: ${connectionError}`}
-        </p>
-      )}
+    <div className="flex h-dvh flex-col-reverse bg-surface md:flex-row">
+      {/* En móvil la barra va abajo y se oculta al abrir un chat para dar espacio */}
+      <NavRail className={tab === "chats" && open ? "hidden md:flex" : "flex"}
+        tab={tab} onTab={setTab} user={user} onSignOut={onSignOut} unreadCount={unread.size} />
 
-      <div className="grid min-h-0 flex-1 overflow-hidden bg-surface shadow-card sm:rounded-2xl md:grid-cols-[21rem_minmax(0,1fr)]">
-        <ConversationSidebar
-          className={`${open ? "hidden md:flex" : "flex"} border-line md:border-r`}
-          me={user} conversations={visibleConversations} people={people}
-          selected={selected} pendingId={pending?.id} unread={unread}
-          nameOf={chatName} previewOf={previewOf} busy={busy}
-          query={query} onQuery={setQuery} results={results} searching={searching}
-          onSelect={selectConversation} onOpenUser={openWithUser}
-        />
+      <div className="relative min-h-0 min-w-0 flex-1">
+        {failure && (
+          <p className="fade-in absolute left-1/2 top-3 z-20 w-max max-w-[90%] -translate-x-1/2 rounded-lg bg-danger px-3 py-2 text-sm text-white shadow-card" role="alert">
+            {failure}
+          </p>
+        )}
 
-        <section className={`${open ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-col`}>
-          {!open ? (
-            <div className="grid flex-1 place-items-center p-6 text-center">
-              <div>
-                <p className="font-semibold">Selecciona una conversación</p>
-                <p className="mt-1 text-sm text-muted">O busca a una persona para empezar a chatear.</p>
-                <div className="mt-4 flex justify-center"><ConnectionBadge connected={connected} /></div>
-              </div>
-            </div>
-          ) : (
-            <>
-              <header className="flex items-center gap-3 border-b border-line px-3 py-3">
-                <button type="button" className="btn-ghost -mr-1 md:hidden" aria-label="Volver a las conversaciones"
-                  onClick={closeChat}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="m15 18-6-6 6-6" />
-                  </svg>
-                </button>
-                <Avatar name={title} size={36} />
-                <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
-                <ConnectionBadge connected={connected} />
-              </header>
+        {tab === "calls" ? <CallsPanel /> : (
+          <div className="grid h-full min-h-0 md:grid-cols-[22rem_minmax(0,1fr)]">
+            <ConversationSidebar
+              className={`${open ? "hidden md:flex" : "flex"} border-line md:border-r`}
+              conversations={visibleConversations} people={people}
+              selected={selected} pendingId={pending?.id} unread={unread}
+              nameOf={chatName} previewOf={previewOf} busy={busy}
+              query={query} onQuery={setQuery} results={results} searching={searching}
+              onSelect={selectConversation} onOpenUser={openWithUser}
+            />
 
-              {/* Un solo contenedor con key: al cambiar de chat se descarta TODO el anterior
-                  (lista, scroll y campo). Dos hermanos con la misma key duplicaban chats. */}
-              <Fragment key={chatKey}>
-                <MessageList messages={pending ? EMPTY : byConversation[selected] || EMPTY}
-                  userId={user.id} ready={pending ? true : loadedIds.has(selected)}
-                  showNames={Boolean(current) && current.members.length > 2} />
-                <MessageComposer value={draft} onChange={setDraft}
-                  onSend={sendMessage} enabled={connected} sending={busy} />
-              </Fragment>
-            </>
-          )}
-        </section>
+            <section className={`${open ? "flex" : "hidden md:flex"} min-h-0 min-w-0 flex-col`}>
+              {!open ? (
+                <div className="grid flex-1 place-items-center bg-bg p-6 text-center">
+                  <div>
+                    <p className="font-semibold">Selecciona una conversación</p>
+                    <p className="mt-1 text-sm text-muted">O busca a una persona para empezar a chatear.</p>
+                    <div className="mt-4 flex justify-center"><ConnectionBadge connected={connected} /></div>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <header className="flex items-center gap-3 border-b border-line px-3 py-3">
+                    <button type="button" className="btn-ghost -mr-1 md:hidden" aria-label="Volver a las conversaciones"
+                      onClick={closeChat}>
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="m15 18-6-6 6-6" />
+                      </svg>
+                    </button>
+                    <Avatar name={title} size={36} />
+                    <h2 className="min-w-0 flex-1 truncate font-semibold">{title}</h2>
+                    <ConnectionBadge connected={connected} />
+                  </header>
+
+                  {/* Un solo contenedor con key: al cambiar de chat se descarta TODO el anterior
+                      (lista, scroll y campo). Dos hermanos con la misma key duplicaban chats. */}
+                  <Fragment key={chatKey}>
+                    <MessageList messages={pending ? EMPTY : byConversation[selected] || EMPTY}
+                      userId={user.id} ready={pending ? true : loadedIds.has(selected)}
+                      showNames={Boolean(current) && current.members.length > 2} />
+                    <MessageComposer value={draft} onChange={setDraft}
+                      onSend={sendMessage} enabled={connected} sending={busy} />
+                  </Fragment>
+                </>
+              )}
+            </section>
+          </div>
+        )}
       </div>
     </div>
   );

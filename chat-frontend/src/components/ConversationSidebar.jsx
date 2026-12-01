@@ -19,22 +19,14 @@ const Title = ({ id, children }) => (
 );
 
 export default function ConversationSidebar({
-  me, conversations, people, selected, pendingId, unread, nameOf, previewOf,
+  conversations, people, selected, pendingId, unread, nameOf, previewOf,
   query, onQuery, results, searching, onSelect, onOpenUser, busy, className = "",
 }) {
   const searchActive = query.trim().length >= 2;
 
   return (
     <aside className={`min-h-0 flex-col gap-4 overflow-y-auto p-3 ${className}`}>
-      {/* Mi cuenta */}
-      <div className="flex items-center gap-3 rounded-xl bg-soft p-2.5">
-        <Avatar name={me.name} size={40} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{me.name}</p>
-          <p className="truncate text-xs text-muted">{me.email}</p>
-        </div>
-        <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">Tú</span>
-      </div>
+      <h1 className="px-1 pt-1 text-xl font-bold tracking-tight">Chats</h1>
 
       <section aria-labelledby="chats-title">
         <Title id="chats-title">Conversaciones</Title>
