@@ -1,5 +1,7 @@
 # Chat en tiempo real con arquitectura MVC
 
+> **Para instalar y probar el proyecto, lee [FUNCIONAMIENTO.md](FUNCIONAMIENTO.md).**
+
 Nombre: Sebastian Nugra  Curso: 5to A Software
 
 Fecha: 13/11/2025  Integrante adicional: 

@@ -28,4 +28,4 @@ bun --bun run build
 
 - `VITE_BACKEND_URL` es pública (la ve el navegador); nunca pongas secretos en variables `VITE_*`.
 - La sesión se guarda en `sessionStorage`, por pestaña.
-- La conversación nueva aparece en el otro usuario al pulsar **Actualizar lista**.
+- La conversación nueva aparece en el otro usuario al recibir el primer mensaje.

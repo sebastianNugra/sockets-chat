@@ -1,3 +1,16 @@
+# Dependencias y compilados
 node_modules/
+dist/
+
+# Variables de entorno y secretos (solo se suben los .env.example)
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Configuración personal de Claude Code
+.claude/settings.local.json
+
+# Logs
 *.log
